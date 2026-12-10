@@ -13,9 +13,17 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
 </p>
 
-<p align="center">
-  <img src="assets/demo.gif" alt="Terminal recording: a dry-run install, then the commit message 'Add thing.' is rejected by the commit-msg hook and 'feat(GH-12): add thing' is accepted" width="800">
-</p>
+The commit-msg hook in a real run:
+
+```text
+$ git commit -m "Add thing."
+commit-msg: subject does not match the format
+  subject:  Add thing.
+  expected: type(GH-<n>): lowercase subject   (type: feat|fix|refactor|test|docs|chore|ci)
+
+$ git commit -m "feat(GH-12): add thing"
+[feature/GH-12 9a333e4] feat(GH-12): add thing
+```
 
 ```bash
 git clone https://github.com/dcbert/prime-directive-workflow && cd prime-directive-workflow
@@ -187,7 +195,7 @@ It is **not** a sandbox, an agent framework or a CI replacement, and it does not
 ## Layout
 
 ```
-assets/         logo.png  logo-512.png  demo.gif  social-preview.png (1280x640, for Settings -> Social preview)
+assets/         logo.png  logo-512.png  social-preview.png (1280x640, for Settings -> Social preview)
 bin/            install.sh  doctor.sh  render.sh  uninstall.sh
 lib/            lib.sh            shared helpers and config validation
 hooks/          commit-msg  install-hooks.sh
