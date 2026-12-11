@@ -515,7 +515,9 @@ env_with 'TRACKER_NAME="Tom'"'"'s $HOME board" # trailing comment'
 check "apostrophe and \$VAR inside double quotes are accepted" "$kit/bin/render.sh"
 check "\$HOME inside double quotes expands" grep -qF "Tom's $HOME board" "$kit/build/workspace/AGENTS.md"
 for f in "$src/workflow.env.example" "$src"/examples/workflow.env.*; do
-  check "shipped $(basename "$f") loads" bash -c "source '$src/lib/lib.sh' && wf_parse_env '$f' && test \${#REPOS[@]} -eq 2"
+  repos=2
+  if [ "${f##*/}" = "workflow.env.single-repo" ]; then repos=1; fi
+  check "shipped $(basename "$f") loads" bash -c "source '$src/lib/lib.sh' && wf_parse_env '$f' && test \${#REPOS[@]} -eq $repos"
   check "shipped $(basename "$f"): \$HOME expands in WORKSPACE_ROOT and CACHE_DIR" bash -c "source '$src/lib/lib.sh' && wf_parse_env '$f' && test \"\$WORKSPACE_ROOT\" = \"\$HOME/development/my-product\" && test \"\$CACHE_DIR\" = \"\$HOME/.cache\""
 done
 check "a key defined earlier can be used in double quotes" bash -c "printf 'WORKSPACE_NAME=\"Acme\"\nTRACKER_NAME=\"\${WORKSPACE_NAME} board\"\n' >'$tmp/ref.env' && source '$src/lib/lib.sh' && wf_parse_env '$tmp/ref.env' && test \"\$TRACKER_NAME\" = 'Acme board'"

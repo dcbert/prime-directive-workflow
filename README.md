@@ -86,6 +86,8 @@ bin/install.sh --apply                 # writes files, links hooks, seeds memory
 bin/doctor.sh                          # tells you what is still unfilled
 ```
 
+If your workspace has one repository, start from [examples/workflow.env.single-repo](examples/workflow.env.single-repo) instead.
+
 Then let the agent fill the `<!-- AGENT:FILL ... -->` blocks (repo map, where-to-edit, verify recipes). `doctor.sh` stays red until they are gone.
 
 Changed your mind? `bin/uninstall.sh` (dry run) then `bin/uninstall.sh --apply`. It only removes files you have not edited.

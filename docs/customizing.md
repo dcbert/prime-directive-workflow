@@ -1,5 +1,7 @@
 # Customizing
 
+**Use the kit for one repository:** copy [the single-repo example](../examples/workflow.env.single-repo) to `workflow.env`, then set your workspace path, forge host, and repository entry.
+
 **Change a rule for everyone in the workspace:** edit `templates/AGENTS.md` (or a skill or agent under `templates/`), then run `bin/install.sh --apply`. The installer will not overwrite the installed file; it writes `AGENTS.md.new`. Merge and delete it, or run `bin/uninstall.sh` first if you have not edited the installed copy.
 
 **Change the commit format:** `COMMIT_TYPES` in `workflow.env` changes the allowed types. The shape `type(KEY-n): lowercase subject` lives in `hooks/commit-msg`; edit `validate()` there and add a case to `tests/e2e.sh`.
