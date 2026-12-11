@@ -192,6 +192,8 @@ It is **not** a sandbox, an agent framework or a CI replacement, and it does not
 - At least one agent: Claude Code, OpenAI Codex CLI, opencode, Grok Build or Hermes Agent. `doctor.sh` warns if the CLI for a target is not on PATH, and installs the files anyway
 - Claude Code memory: the folder name is derived from the workspace path the way Claude Code does it today. That is observed behaviour, not a documented interface, and may drift; `doctor.sh` warns if the folder is not where it expects
 
+See [First-run troubleshooting](docs/troubleshooting.md) if setup stops with an error or skips a file.
+
 ## Layout
 
 ```
