@@ -36,6 +36,7 @@ Each repo may have its own `AGENTS.md` or `CLAUDE.md`. Read it before changing t
 - **Comments:** default to none. Write one only when the *why* is not obvious (hidden constraint, workaround). Never reference the ticket in code comments.
 - **Iterate against the running system** ({{VERIFY_SURFACE}}). Run the full test suite once at the end, in the background.
 - **Compare test results by name.** Diff the set of failing test names against the `{{DEFAULT_BRANCH}}` baseline; never compare totals.
+- **Captured data becomes a fixture only after scrubbing.** Replace wallet addresses, MAC addresses, serials, hostnames and emails in device replies, logs and database rows with placeholders. The `pre-commit` hook blocks wallet and MAC addresses; the rest is on you.
 - **Before any command that can drop or recreate data**, print which databases or files it will touch.
 - **Long logs and temp files** go under `{{CACHE_DIR}}`, not `/tmp`.
 

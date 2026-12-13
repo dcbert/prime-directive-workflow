@@ -60,8 +60,8 @@ echo "Workspace: $ws"
 echo "Files:"
 while IFS= read -r -d '' f; do
   rel="${f#"$build/"}"
-  # The hook symlinks point at agent-docs/hooks/commit-msg; unlink them first (below).
-  [[ "$rel" == agent-docs/hooks/commit-msg || "$rel" == AGENTS.md ]] && continue
+  # The hook symlinks point at agent-docs/hooks/commit-msg and pre-commit; unlink them first (below).
+  [[ "$rel" == agent-docs/hooks/commit-msg || "$rel" == agent-docs/hooks/pre-commit || "$rel" == AGENTS.md ]] && continue
   remove_if_same "$f" "$ws/$rel"
 done < <(find "$build" -type f -print0 | sort -z)
 agents_gone=1
@@ -81,19 +81,21 @@ echo "Git hooks:"
 while IFS=$'\t' read -r path _alias _proj; do
   dir="$ws/$path"
   git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || { echo "  skipped (not a git repo): $path"; continue; }
-  target="$(wf_hooks_dir "$dir")/commit-msg"
-  if [[ -L "$target" && "$(readlink -f "$target")" == "$(readlink -f "$docs/hooks/commit-msg" 2>/dev/null)" ]]; then
-    echo "  unlink  $path"
-    if (( apply )); then
-      rm -f "$target"
-      if [[ -e "$target.before-workflow" ]]; then
-        mv "$target.before-workflow" "$target"
-        echo "  restored previous hook in $path"
+  for name in commit-msg pre-commit; do
+    target="$(wf_hooks_dir "$dir")/$name"
+    if [[ -L "$target" && "$(readlink -f "$target")" == "$(readlink -f "$docs/hooks/$name" 2>/dev/null)" ]]; then
+      echo "  unlink  $path $name"
+      if (( apply )); then
+        rm -f "$target"
+        if [[ -e "$target.before-workflow" ]]; then
+          mv "$target.before-workflow" "$target"
+          echo "  restored previous $name hook in $path"
+        fi
       fi
+    else
+      echo "  none    $path $name (workspace hook not linked)"
     fi
-  else
-    echo "  none    $path (workspace hook not linked)"
-  fi
+  done
   if [[ "$(git -C "$dir" config --local --get workflow.autoSetupMergeSetByKit || true)" == true ]]; then
     prev="$(git -C "$dir" config --local --get workflow.previousAutoSetupMerge || true)"
     if [[ -n "$prev" ]]; then echo "  restore $path branch.autoSetupMerge=$prev"; else echo "  unset   $path branch.autoSetupMerge"; fi
@@ -109,6 +111,7 @@ while IFS=$'\t' read -r path _alias _proj; do
 done < <(wf_repos)
 
 remove_if_same "$build/agent-docs/hooks/commit-msg" "$docs/hooks/commit-msg"
+remove_if_same "$build/agent-docs/hooks/pre-commit" "$docs/hooks/pre-commit"
 
 for mem in "$(wf_memory_dir "$ws")" "$docs/memory"; do
   [[ -d "$mem" ]] || continue

@@ -83,17 +83,21 @@ echo "Repos"
 while IFS=$'\t' read -r path _alias _proj; do
   dir="$ws/$path"
   git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || { bad "$path is not a git repo"; continue; }
-  hook="$(wf_hooks_dir "$dir")/commit-msg"
   if foreign="$(wf_foreign_hooks_path "$dir")"; then
-    warn "$path has no workspace hook on purpose: core.hooksPath comes from ${foreign%% *} git config (${foreign#* }). Set a repo-local hooksPath and rerun agent-docs/hooks/install-hooks.sh, or call agent-docs/hooks/commit-msg from your hook"
+    warn "$path has no workspace hook on purpose: core.hooksPath comes from ${foreign%% *} git config (${foreign#* }). Set a repo-local hooksPath and rerun agent-docs/hooks/install-hooks.sh, or call agent-docs/hooks/commit-msg and agent-docs/hooks/pre-commit from your hooks"
   elif intree="$(wf_worktree_hooks_path "$dir")"; then
-    warn "$path has no workspace hook on purpose: core.hooksPath points into the working tree ($intree). Call agent-docs/hooks/commit-msg from your own hook there"
-  elif [[ "$(readlink -f "$hook" 2>/dev/null)" == "$(readlink -f "$docs/hooks/commit-msg")" ]]; then
-    ok "$path hook"
-  elif [[ -L "$hook" && ! -e "$hook" ]]; then
-    bad "$path hook is a dangling link to $(readlink "$hook") (workspace moved?). Rerun agent-docs/hooks/install-hooks.sh from the new location"
+    warn "$path has no workspace hook on purpose: core.hooksPath points into the working tree ($intree). Call agent-docs/hooks/commit-msg and agent-docs/hooks/pre-commit from your own hooks there"
   else
-    bad "$path hook not linked (run agent-docs/hooks/install-hooks.sh)"
+    for name in commit-msg pre-commit; do
+      hook="$(wf_hooks_dir "$dir")/$name"
+      if [[ "$(readlink -f "$hook" 2>/dev/null)" == "$(readlink -f "$docs/hooks/$name")" ]]; then
+        ok "$path $name hook"
+      elif [[ -L "$hook" && ! -e "$hook" ]]; then
+        bad "$path $name hook is a dangling link to $(readlink "$hook") (workspace moved?). Rerun agent-docs/hooks/install-hooks.sh from the new location"
+      else
+        bad "$path $name hook not linked (merge a pending agent-docs/hooks/install-hooks.sh.new first, then run agent-docs/hooks/install-hooks.sh)"
+      fi
+    done
   fi
   if [[ "$(git -C "$dir" config branch.autoSetupMerge)" == false ]]; then
     ok "$path autoSetupMerge=false"

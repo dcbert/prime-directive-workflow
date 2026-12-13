@@ -22,7 +22,7 @@ Hermes can block the whole `AGENTS.md` if it sees an unfilled comment that match
 
 ## The commit hook was skipped
 
-The kit does not link hooks into a shared directory set by global or system `core.hooksPath`. For that case, set a repo-local hooks directory and rerun `agent-docs/hooks/install-hooks.sh`, or call the workspace hook from your existing hook. If the path points inside the working tree, such as `.githooks`, keep it and call `agent-docs/hooks/commit-msg` from your own hook instead. See [how the installer handles shared hook directories](how-it-works.md#shared-hooks-directories-corehookspath-from-global-or-system-config) and the [working-tree hook note](../README.md#safety).
+The kit does not link hooks into a shared directory set by global or system `core.hooksPath`. For that case, set a repo-local hooks directory and rerun `agent-docs/hooks/install-hooks.sh`, or call the workspace hooks from your existing hooks. If the path points inside the working tree, such as `.githooks`, keep it and call `agent-docs/hooks/commit-msg` and `agent-docs/hooks/pre-commit` from your own hooks instead. See [how the installer handles shared hook directories](how-it-works.md#shared-hooks-directories-corehookspath-from-global-or-system-config) and the [working-tree hook note](../README.md#safety).
 
 ## Installation left a .new file
 

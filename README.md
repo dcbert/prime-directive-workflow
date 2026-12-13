@@ -54,9 +54,9 @@ It is opinionated. It is my way of working with an agent in a workspace of sever
 | `AGENTS.md` | all agents | Workspace rules: repo map, where to edit what, git and ticket conventions, testing habits, reply style |
 | Subagents | per agent | `implementer` (scoped change in one repo), `repo-scout` (inspection-only cross-repo search), `reviewer` (independent review). In `.claude/agents/`, `.codex/agents/*.toml`, `.opencode/agents/` or `.grok/agents/`. Hermes has no agent files: the three roles become skills that call its `delegate_task` tool |
 | Skills | per agent | `ticket` (tracker to merge request), `mr-babysit` (drive a PR/MR to green), `explain-the-number` (checklist before stating a figure), `worktree-cleanup`. In `.claude/skills/`, `.agents/skills/` (Codex), `.opencode/skills/`, `.grok/skills/` or `.hermes/skills/` |
-| `agent-docs/` | all agents | `commit-msg` hook, `mr-status.sh` (GitHub or GitLab), `worktree-audit.sh`, and the config the scripts read |
-| each repo you list | all agents | The hook, symlinked, and `branch.autoSetupMerge=false` so a new branch never tracks `origin/main` by accident |
-| Memory seeds | per agent | Eleven feedback memories with the habits behind the workflow, written only if missing. In Claude Code's project memory folder; in `agent-docs/memory/` for the others |
+| `agent-docs/` | all agents | `commit-msg` and `pre-commit` hooks, `mr-status.sh` (GitHub or GitLab), `worktree-audit.sh`, and the config the scripts read |
+| each repo you list | all agents | Both hooks, symlinked, and `branch.autoSetupMerge=false` so a new branch never tracks `origin/main` by accident |
+| Memory seeds | per agent | Twelve feedback memories with the habits behind the workflow, written only if missing. In Claude Code's project memory folder; in `agent-docs/memory/` for the others |
 | `CLAUDE.md`, `~/.claude/settings.json` | Claude Code | `CLAUDE.md` imports `AGENTS.md`. Only with `--user-settings`: co-author trailer off, after a timestamped backup |
 
 The installer never overwrites a file that differs. It writes `<file>.new` next to it and lists it.
@@ -122,7 +122,7 @@ AGENT_TARGETS="claude,codex,opencode,grok,hermes"   # in workflow.env; any subse
 | Scout/reviewer without edit tools | ✅ no Edit/Write in `tools:`. Bash can still write | ⚠️ instruction only: Codex cannot restrict a custom agent | ✅ `edit: deny`. Bash can still write | ⚠️ `tools:` list kept (with Bash), mapping unverified | ⚠️ instruction only: children inherit all tools |
 | Per-agent model | ✅ | ➖ inherits parent | ➖ inherits parent | ➖ inherits parent | ➖ inherits parent |
 | Memory seeds | ✅ native memory folder | ⚠️ `agent-docs/memory/` + pointer in `AGENTS.md` | ⚠️ same | ⚠️ same | ⚠️ same |
-| Commit-msg hook | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Commit-msg and pre-commit hooks | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Verified in the real CLI | not in CI | ✅ 0.173.0 | ✅ 1.19.6 | ✅ 1.0.100 | ✅ 0.23.6 (instructions and skills; not a model run) |
 
 ✅ native, ⚠️ degraded with a fallback, ➖ dropped on purpose. "Verified" means `tests/agents-load.sh` runs the CLI's own introspection (`codex debug prompt-input`, `opencode debug skill/agent`, `grok inspect`, `hermes skills list` and `hermes prompt-size`) and finds every generated file. No model run, no login. Start the agent from the workspace root. Grok and Codex also want the folder trusted; Hermes wants the skills folder trusted or listed in its config (the kit never edits `~/.hermes`). The full matrix, with doc links, is in [docs/agents.md](docs/agents.md).
@@ -140,7 +140,7 @@ flowchart LR
     seeds["memory-seeds/"] --> install
     hooks["hooks/ + scripts/ + lib/"] --> install
     install --> ws["workspace<br/>AGENTS.md, agent-docs/,<br/>.claude/ .codex/ .agents/ .opencode/ .grok/ .hermes/"]
-    install --> repos["each repo<br/>commit-msg hook"]
+    install --> repos["each repo<br/>commit-msg + pre-commit hooks"]
     install --> mem["memory seeds<br/>Claude memory folder or agent-docs/memory"]
     ws --> agent(("agent"))
     mem --> agent
@@ -176,10 +176,11 @@ It is **not** a sandbox, an agent framework or a CI replacement, and it does not
 - Dry run by default. `--apply` is explicit.
 - Never overwrites a file that differs: you get `<file>.new`.
 - `--user-settings` is opt-in, backs up `settings.json` with a timestamp, and does nothing if already applied.
-- An existing `commit-msg` hook is kept and chained, not replaced. A hooks folder inside the working tree (`core.hooksPath = .githooks` or `.husky/_`) is left alone too: a link there would show up as an untracked file and could be committed, so call `agent-docs/hooks/commit-msg` from your own hook there.
-- If `core.hooksPath` comes from your **global or system** git config and points outside the repo, the hook is not installed (that directory is shared by every repo on the machine). Set a repo-local `core.hooksPath`, or call `agent-docs/hooks/commit-msg` from your own hook.
+- An existing `commit-msg` or `pre-commit` hook is kept and chained, not replaced. A hooks folder inside the working tree (`core.hooksPath = .githooks` or `.husky/_`) is left alone too: a link there would show up as an untracked file and could be committed, so call `agent-docs/hooks/commit-msg` and `agent-docs/hooks/pre-commit` from your own hooks there.
+- If `core.hooksPath` comes from your **global or system** git config and points outside the repo, the hook is not installed (that directory is shared by every repo on the machine). Set a repo-local `core.hooksPath`, or call `agent-docs/hooks/commit-msg` and `agent-docs/hooks/pre-commit` from your own hooks.
 - `workflow.env` is **parsed, never sourced**. Only `KEY=value` lines for known keys, comments and the `REPOS=( ... )` array are accepted. `$(...)`, backticks, `${VAR@P}` and other `${...}` forms, a command after a value, unknown keys such as `PATH` and multi-line values are refused with a line number, so the file cannot run code. Its values still become text in the files your agent reads, so read it anyway.
 - The `commit-msg` hook skips its format check only for subjects git generates: `Merge branch|pull request|remote-tracking branch|tag|commit|changes ...`, `Revert "..."`, `fixup!`, `squash!`, `amend!`, and the deliberate escape hatch `wip: ...`. The Co-Authored-By rule still applies to them. Unicode letters are fine in the subject (`feat(GH-1): éclair`).
+- The `pre-commit` hook blocks a commit whose added lines hold a Bitcoin address or a MAC address (data captured from devices, pools or logs that becomes a fixture). Obvious placeholders pass (`example` in the value, `00:11:22:33:44:55`); list known sample values in `.scrub-allow` at the repo root, one regex per line matching the whole value. It reads text only and is a net for two kinds of identifier, not a secret scanner.
 - **Moved the workspace?** The hook symlinks in your repos still point at the old location. `bin/doctor.sh` reports them as dangling; rerun `agent-docs/hooks/install-hooks.sh` from the new location to relink.
 - No tokens: scripts use the login of `gh` or `glab`. Do not put secrets in `workflow.env`.
 - Details of what the `workflow.env` parser accepts and refuses: [SECURITY.md](SECURITY.md).
@@ -202,7 +203,7 @@ See [First-run troubleshooting](docs/troubleshooting.md) if setup stops with an 
 assets/         logo.png  logo-512.png  social-preview.png (1280x640, for Settings -> Social preview)
 bin/            install.sh  doctor.sh  render.sh  uninstall.sh
 lib/            lib.sh            shared helpers and config validation
-hooks/          commit-msg  install-hooks.sh
+hooks/          commit-msg  pre-commit  install-hooks.sh
 scripts/        mr-status.sh  worktree-audit.sh
 templates/      AGENTS.md  agents/  skills/   ({{VAR}} placeholders + AGENT:FILL blocks)
 memory-seeds/   generic feedback memories + MEMORY.md lines
