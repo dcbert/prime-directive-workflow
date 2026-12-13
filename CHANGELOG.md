@@ -13,6 +13,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - `doctor.sh` and `uninstall.sh` name the hook in their messages (`backend commit-msg hook is a dangling link`, `relinked stale workspace commit-msg hook in backend`).
+### Fixed
+- The `reviewer` agent read its change with `git diff origin/<default>...HEAD`, which is empty when the review runs before the commit (the `ticket` skill reviews at step 8 and commits at step 9), and never shows new files. It now uses `git diff origin/<default>` plus `git status --short`, and reads untracked files in full (#14).
 
 ## [0.4.0] - 2026-12-10
 
