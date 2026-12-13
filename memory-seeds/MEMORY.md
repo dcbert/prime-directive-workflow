@@ -9,3 +9,4 @@
 - [Mechanical parity oracle](feedback_mechanical_parity_oracle.md) — When replacing code with data or a rewrite, derive the old-behaviour oracle mechanically from git, never from your own reading
 - [Plain international English](feedback_plain_international_english.md) — Plain international English in docs and replies; readers are non-native
 - [Destructive commands](feedback_destructive_commands.md) — Before any command that can drop or recreate data, print exactly what it will touch
+- [Scrub captured fixtures](feedback_scrub_captured_fixtures.md) — Scrub wallet addresses, MACs, serials and other identifiers from captured data before it becomes a test fixture

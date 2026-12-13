@@ -2,7 +2,7 @@
 
 Set `AGENT_TARGETS` in `workflow.env` to any comma-separated mix of `claude`, `codex`, `opencode`, `grok` and `hermes` (missing = `claude`, the 0.1.0 behaviour). Every target gets the shared parts. Each one also gets the kit's skills and subagents in its own native format and location.
 
-**Shared by every target:** `AGENTS.md` at the workspace root, the `commit-msg` git hook (git runs it, whichever agent made the commit), `agent-docs/scripts/`, `agent-docs/workflow.env`.
+**Shared by every target:** `AGENTS.md` at the workspace root, the `commit-msg` and `pre-commit` git hooks (git runs them, whichever agent made the commit), `agent-docs/scripts/`, `agent-docs/workflow.env`.
 
 Research done on 2026-12-03 from each agent's official docs and repo (sources below). Verified with `tests/agents-load.sh` against **Grok Build 1.0.100, Codex CLI 0.173.0, opencode 1.19.6 and Hermes Agent 0.23.6**: each CLI's own introspection command confirms it discovers the generated instructions, skills and subagents (for Hermes: instructions and skills; it has no subagent files, see below). CI runs this check with those pinned versions. Nothing here was checked by a model actually *using* a skill in a live session, because that needs a login.
 

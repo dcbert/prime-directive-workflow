@@ -36,6 +36,8 @@ done
 # 'hooked' already has its own commit-msg hook, to test chaining.
 printf '#!/bin/sh\necho previous-hook-ran >&2\nexit 1\n' >"$ws/hooked/.git/hooks/commit-msg"
 chmod +x "$ws/hooked/.git/hooks/commit-msg"
+printf '#!/bin/sh\necho previous-pre-commit-ran >&2\nexit 0\n' >"$ws/hooked/.git/hooks/pre-commit"
+chmod +x "$ws/hooked/.git/hooks/pre-commit"
 # 'legacy' uses core.hooksPath.
 mkdir -p "$ws/legacy-hooks"
 git -C "$ws/legacy" config core.hooksPath "$ws/legacy-hooks"
@@ -74,6 +76,9 @@ check "installed layout: lib" test -f "$ws/agent-docs/lib/lib.sh"
 check "installed layout: hook" test -x "$ws/agent-docs/hooks/commit-msg"
 check "installed layout: scripts" test -x "$ws/agent-docs/scripts/worktree-audit.sh"
 check "hook linked in backend" test -L "$ws/backend/.git/hooks/commit-msg"
+check "pre-commit hook linked in backend" test -L "$ws/backend/.git/hooks/pre-commit"
+check "installed layout: pre-commit hook" test -x "$ws/agent-docs/hooks/pre-commit"
+check "old pre-commit hook kept for chaining" test -x "$ws/hooked/.git/hooks/pre-commit.before-workflow"
 check "hook linked in core.hooksPath dir" test -L "$ws/legacy-hooks/commit-msg"
 check_not "nothing written to default hooks dir when core.hooksPath is set" test -e "$ws/legacy/.git/hooks/commit-msg"
 check "old hook kept for chaining" test -x "$ws/hooked/.git/hooks/commit-msg.before-workflow"
@@ -147,6 +152,73 @@ check "core.commentChar auto is treated as '#'" hook_try backend feature/GH-12 $
 git -C "$ws/backend" config --unset core.commentChar
 git -C "$ws/backend" switch -q main
 
+echo "pre-commit hook"
+# Real-looking values are split so this file does not trip the hook it tests.
+bech32="bc1q""w508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+legacy="1A1zP1eP5QGe""fi2DMPTfTL5SLmv7DivfNa"
+mac="e0:e1:a9"":3f:85:23"
+pre_try() { # pre_try <repo> <file> <content>: stage one file, run the hook, unstage
+  local repo="$ws/$1" rc
+  mkdir -p "$(dirname "$repo/$2")"
+  printf '%s\n' "$3" >"$repo/$2"
+  git -C "$repo" add -- "$2"
+  (cd "$repo" && .git/hooks/pre-commit) >"$tmp/pre.out" 2>&1; rc=$?
+  git -C "$repo" rm -q --cached -- "$2"; rm -f "$repo/$2"
+  return "$rc"
+}
+pre_blocks() { # pre_blocks <expected output> <pre_try args...>: exit 1 and the expected line
+  ! pre_try "${@:2}" && grep -qF "$1" "$tmp/pre.out"
+}
+check "pre-commit passes clean lines" pre_try backend clean.txt 'nothing to see'
+check "pre-commit blocks a bech32 address, names file:line" pre_blocks "pool.json:1: bitcoin-bech32: $bech32" backend pool.json "{\"user\": \"$bech32.worker\"}"
+check "pre-commit blocks an uppercase bech32 address" pre_blocks "bitcoin-bech32" backend up.txt "${bech32^^}"
+check "pre-commit blocks a legacy address" pre_blocks "notes.md:1: bitcoin-legacy: $legacy" backend notes.md "pay to $legacy please"
+check "pre-commit blocks a MAC address" pre_blocks "reply.json:1: mac: $mac" backend reply.json "{\"MAC\": \"$mac\"}"
+check "pre-commit counts lines in a hunk" pre_blocks "multi.txt:3: mac" backend multi.txt "$(printf 'a\nb\n%s' "$mac")"
+check "pre-commit reads a reply that ends in a NUL byte" pre_blocks "nul.raw:1: bitcoin-bech32" backend nul.raw "$(printf '{"User":"%s"}' "$bech32")"$'\x01'
+printf '{"User":"%s"}\0' "$bech32" >"$ws/backend/nul2.raw"; git -C "$ws/backend" add nul2.raw
+(cd "$ws/backend" && .git/hooks/pre-commit) >"$tmp/pre.out" 2>&1; rc=$?
+check "pre-commit scans a file git calls binary (exit 1)" test "$rc" -eq 1
+check "pre-commit scans a file git calls binary (names it)" grep -qF "nul2.raw:1: bitcoin-bech32: $bech32" "$tmp/pre.out"
+git -C "$ws/backend" rm -q --cached nul2.raw; rm -f "$ws/backend/nul2.raw"
+check "pre-commit reports a non-ASCII file name with a space" pre_blocks "dir/café reply.json:1: mac" backend "dir/café reply.json" "$mac"
+git -C "$ws/backend" config diff.mnemonicPrefix true; git -C "$ws/backend" config diff.noprefix true
+check "pre-commit still blocks with diff.mnemonicPrefix and diff.noprefix" pre_blocks "mac" backend reply.json "$mac"
+git -C "$ws/backend" config --unset diff.mnemonicPrefix; git -C "$ws/backend" config --unset diff.noprefix
+check "pre-commit allows an 'example' placeholder" pre_try backend fx.json '{"user": "bc1qexampleaddress0000000000000000000000000"}'
+check "pre-commit allows a repeated-digit MAC" pre_try backend fx.json '{"mac": "00:11:22:33:44:55", "b": "AA:BB:CC:DD:EE:FF"}'
+check "pre-commit allows the all-zero MAC" pre_try backend fx.json '00-00-00-00-00-00'
+check "pre-commit ignores a plain 30-char word" pre_try backend words.txt '1abcdefghjkmnpqrstuvwxyzabcdef'
+check "pre-commit skips images by extension" pre_try backend logo.png "$mac"
+check "lock files: legacy look-alikes are not checked" pre_try backend package-lock.json "\"integrity\": \"$legacy\""
+check "lock files: bech32 is still checked" pre_blocks "bitcoin-bech32" backend Cargo.lock "user = \"$bech32\""
+check "base64 run: a legacy look-alike inside it passes" pre_try backend img.svg "data:image/png;base64,$(printf 'A%.0s' {1..130})/$legacy/AAAA"
+check "base64 run: a real legacy address outside it on the same line is blocked" pre_blocks "bitcoin-legacy: $legacy" backend one.json "{\"img\": \"$(printf 'A%.0s' {1..200})\", \"payout\": \"$legacy\"}"
+printf '# sample values\r\n%s  \r\n' "$bech32" >"$ws/backend/.scrub-allow"
+check ".scrub-allow allows a listed value (CRLF, trailing space, comment)" pre_try backend pool.json "{\"user\": \"$bech32\"}"
+check_not ".scrub-allow does not allow other values" pre_try backend reply.json "$mac"
+printf 'e0:e1\n' >"$ws/backend/.scrub-allow"
+check ".scrub-allow entries match the whole value, not a part" pre_blocks "mac: $mac" backend reply.json "$mac"
+rm -f "$ws/backend/.scrub-allow"
+printf 'old %s\n' "$legacy" >"$ws/backend/old.txt"; git -C "$ws/backend" add old.txt; git -C "$ws/backend" commit -q --no-verify -m "docs: old"
+printf 'old %s\nnew line\n' "$legacy" >"$ws/backend/old.txt"; git -C "$ws/backend" add old.txt
+check "pre-commit checks only added lines" bash -c "cd '$ws/backend' && .git/hooks/pre-commit"
+git -C "$ws/backend" reset -q --hard HEAD
+ln -s old.txt "$ws/backend/link.txt"; git -C "$ws/backend" add link.txt; git -C "$ws/backend" commit -q --no-verify -m "docs: link"
+rm "$ws/backend/link.txt"; printf '%s\n' "$mac" >"$ws/backend/link.txt"; git -C "$ws/backend" add link.txt
+check "pre-commit checks a symlink turned into a file" bash -c "cd '$ws/backend' && ! .git/hooks/pre-commit 2>/dev/null"
+git -C "$ws/backend" reset -q --hard HEAD
+check "chained previous pre-commit hook ran" bash -c "cd '$ws/hooked' && .git/hooks/pre-commit 2>&1 | grep -q previous-pre-commit-ran"
+printf '%s\n' "$mac" >"$ws/hooked/m.txt"; git -C "$ws/hooked" add m.txt
+(cd "$ws/hooked" && .git/hooks/pre-commit) >"$tmp/pre.out" 2>&1; rc=$?
+check "chained pre-commit hook: ours blocks with exit 1" test "$rc" -eq 1
+check "chained pre-commit hook: previous not reached when ours blocks" lacks "previous-pre-commit-ran" "$(cat "$tmp/pre.out")"
+git -C "$ws/hooked" rm -q --cached m.txt; rm -f "$ws/hooked/m.txt"
+rm "$ws/web/.git/hooks/pre-commit"
+check "doctor reports a missing pre-commit link (upgrade from commit-msg only)" bash -c "'$kit/bin/doctor.sh' 2>&1 | grep -q 'web pre-commit hook not linked'"
+"$ws/agent-docs/hooks/install-hooks.sh" >/dev/null 2>&1
+check "rerunning install-hooks.sh links pre-commit" test -L "$ws/web/.git/hooks/pre-commit"
+
 echo "Scripts"
 out="$("$ws/agent-docs/scripts/worktree-audit.sh" 2>&1)"
 check "worktree-audit lists main checkout" contains "MAIN" "$out"
@@ -178,6 +250,8 @@ check "uninstall dry run removes nothing" test -L "$ws/backend/.git/hooks/commit
 out="$("$kit/bin/uninstall.sh" --apply 2>&1)"; rc=$?
 check "uninstall --apply exits 0" test "$rc" -eq 0
 check "hook unlinked" bash -c "! test -e '$ws/backend/.git/hooks/commit-msg'"
+check "pre-commit hook unlinked" bash -c "! test -e '$ws/backend/.git/hooks/pre-commit'"
+check "previous pre-commit hook restored" bash -c "grep -q previous-pre-commit-ran '$ws/hooked/.git/hooks/pre-commit'"
 check "hook unlinked in core.hooksPath dir" bash -c "! test -e '$ws/legacy-hooks/commit-msg'"
 check "previous hook restored" bash -c "grep -q previous-hook-ran '$ws/hooked/.git/hooks/commit-msg'"
 check "autoSetupMerge unset" bash -c "! git -C '$ws/backend' config branch.autoSetupMerge"
@@ -430,10 +504,10 @@ new_ws "$tmp/ws-move" "claude"
 "$kit/bin/install.sh" --apply >/dev/null 2>&1
 ln -sfn "/old/place/agent-docs/hooks/commit-msg" "$tmp/ws-move/backend/.git/hooks/commit-msg"
 out="$("$kit/bin/doctor.sh" 2>&1 || true)"
-check "doctor names the dangling hook link" contains "backend hook is a dangling link" "$out"
+check "doctor names the dangling hook link" contains "backend commit-msg hook is a dangling link" "$out"
 check "doctor says to rerun install-hooks" contains "Rerun agent-docs/hooks/install-hooks.sh" "$out"
 out="$("$tmp/ws-move/agent-docs/hooks/install-hooks.sh" 2>&1)"
-check "install-hooks relinks a stale link" contains "relinked stale workspace hook in backend" "$out"
+check "install-hooks relinks a stale link" contains "relinked stale workspace commit-msg hook in backend" "$out"
 check "relinked hook resolves" test -x "$tmp/ws-move/backend/.git/hooks/commit-msg"
 check_not "stale link is not kept as a previous hook" test -e "$tmp/ws-move/backend/.git/hooks/commit-msg.before-workflow"
 

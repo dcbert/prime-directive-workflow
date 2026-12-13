@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Workspace pre-commit hook: blocks a commit whose added lines hold a Bitcoin address (bech32 bc1...,
+# legacy 1.../3...) or a MAC address (aa:bb:cc:dd:ee:ff or aa-bb-...). These leak in through data
+# captured from real devices, pools or logs that becomes a test fixture. Installed by
+# install-hooks.sh. Only lines added by this commit are checked, as text: a file git calls binary
+# is read too (a captured reply often ends in a NUL byte), except common binary formats by
+# extension. A MAC stored as 6 raw bytes is not text and is not found.
+#
+# Known sample values: list them in .scrub-allow at the repo root, one extended regex per line that
+# must match the whole value (# at the start of a line is a comment). The all-zero MAC and obvious
+# placeholders are always allowed: a value containing "example", or a MAC whose every octet repeats
+# one digit (00:11:22:33:44:55, AA:BB:CC:DD:EE:FF). In lock files, and inside a long base64 run
+# (inline images), legacy addresses are not checked: hashes there look like one.
+# Bypass once with `git commit --no-verify` (that skips commit-msg too).
+# If install-hooks.sh found a hook that was already there, it was kept as
+# pre-commit.before-workflow next to this one, and it runs after this check passes.
+set -euo pipefail
+export LC_ALL=C
+
+btc_bech32='(^|[^0-9A-Za-z])((bc|BC)1[02-9ac-hj-np-zAC-HJ-NP-Z]{39,59})([^0-9A-Za-z]|$)'
+btc_legacy='(^|[^0-9A-Za-z])([13][1-9A-HJ-NP-Za-km-z]{25,34})([^0-9A-Za-z]|$)'
+mac='(^|[^0-9A-Za-z:-])(([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2})([^0-9A-Za-z:-]|$)'
+
+top="$(git rev-parse --show-toplevel)"
+allow=()
+if [[ -f "$top/.scrub-allow" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+    allow+=("$line")
+  done <"$top/.scrub-allow"
+fi
+
+allowed() {
+  local token="$1" re
+  [[ "${token,,}" == *example* ]] && return 0
+  if [[ "$token" =~ ^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$ ]]; then
+    local octet repeated=1
+    for octet in ${token//[:-]/ }; do [[ "${octet:0:1}" == "${octet:1:1}" ]] || repeated=0; done
+    (( repeated )) && return 0
+  fi
+  for re in ${allow[@]+"${allow[@]}"}; do
+    [[ "$token" =~ ^($re)$ ]] && return 0
+  done
+  return 1
+}
+
+# A legacy address mixes upper and lower case; a plain word of that length does not.
+looks_legacy() {
+  [[ "$1" =~ [A-Z] && "$1" =~ [a-z] ]]
+}
+
+# True when $2 sits inside a run of 120+ base64 characters in line $1 (an inline image or blob).
+in_base64_run() {
+  local rest="$1" run
+  while [[ "$rest" =~ [A-Za-z0-9+/]{120,} ]]; do
+    run="${BASH_REMATCH[0]}"
+    [[ "$run" == *"$2"* ]] && return 0
+    rest="${rest#*"$run"}"
+  done
+  return 1
+}
+
+found=()
+check_line() { # check_line <file> <line number> <text> <skip legacy: 0|1>
+  local file="$1" n="$2" rest="$3" kind token re
+  for kind in bitcoin-bech32 bitcoin-legacy mac; do
+    case "$kind" in
+      bitcoin-bech32) re="$btc_bech32" ;;
+      bitcoin-legacy) re="$btc_legacy" ;;
+      mac) re="$mac" ;;
+    esac
+    rest="$3"
+    [[ "$kind" == bitcoin-legacy && "$4" == 1 ]] && continue
+    while [[ "$rest" =~ $re ]]; do
+      token="${BASH_REMATCH[2]}"
+      rest="${rest#*"$token"}"
+      if [[ "$kind" == bitcoin-legacy ]]; then
+        looks_legacy "$token" || continue
+        in_base64_run "$3" "$token" && continue
+      fi
+      allowed "$token" && continue
+      found+=("$file:$n: $kind: $token")
+    done
+  done
+}
+
+# File names come from -z output (spaces, tabs, non-ASCII), each file is diffed by literal path.
+while IFS= read -r -d '' file; do
+  case "${file,,}" in
+    *.png|*.jpg|*.jpeg|*.gif|*.webp|*.ico|*.icns|*.bmp|*.tif|*.tiff|*.avif|*.heic|*.psd|*.pdf|*.zip|*.gz|*.tgz|*.tar|*.bz2|*.xz|*.zst|*.7z|*.rar|*.jar|*.war|*.apk|*.whl|*.iso|*.dmg|*.woff|*.woff2|*.ttf|*.otf|*.eot|*.mp3|*.mp4|*.m4a|*.wav|*.ogg|*.flac|*.webm|*.mov|*.avi|*.so|*.dylib|*.dll|*.exe|*.bin|*.o|*.a|*.wasm|*.pyc|*.class|*.mo|*.sqlite|*.sqlite3|*.db|*.npy|*.parquet|*.onnx|*.pt|*.safetensors|*.ds_store) continue ;;
+  esac
+  skip_legacy=0
+  case "${file##*/}" in
+    package-lock.json|npm-shrinkwrap.json|yarn.lock|pnpm-lock.yaml|bun.lock|Cargo.lock|poetry.lock|uv.lock|Pipfile.lock|composer.lock|Gemfile.lock|flake.lock|go.sum) skip_legacy=1 ;;
+  esac
+  n=0 header=1
+  while IFS= read -r line; do
+    if (( header )); then
+      [[ "$line" == "@@ "* ]] || continue
+      header=0
+    fi
+    case "$line" in
+      "@@ "*) [[ "$line" =~ ^@@\ -[0-9,]+\ \+([0-9]+) ]] && n=$((BASH_REMATCH[1] - 1)) ;;
+      "+"*) n=$((n + 1)); check_line "$file" "$n" "${line:1}" "$skip_legacy" ;;
+    esac
+  done < <(git diff --cached --no-color --no-ext-diff --text -U0 -- ":(literal)$file" 2>/dev/null || true)
+done < <(git diff --cached --name-only -z --diff-filter=ACMRT 2>/dev/null || true)
+
+if (( ${#found[@]} )); then
+  echo "pre-commit: staged lines hold what looks like a wallet or MAC address:" >&2
+  printf '  %s\n' "${found[@]}" >&2
+  echo "  Replace real values with placeholders (captured device, pool or log data)." >&2
+  echo "  A known sample value: add a regex for it to $top/.scrub-allow." >&2
+  exit 1
+fi
+
+previous="$(dirname "$0")/pre-commit.before-workflow"
+if [[ -x "$previous" ]]; then
+  exec "$previous" "$@"
+fi

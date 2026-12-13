@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **`pre-commit` hook** that blocks a commit whose added lines hold a Bitcoin address (bech32 or legacy) or a MAC address. These leak in when data captured from real devices, pools or logs becomes a test fixture. Placeholders with `example` in them and repeated-digit MACs pass; known sample values go in a per-repo `.scrub-allow` (one regex per line). Legacy addresses are not checked in lock files or inside long base64 runs. Files git calls binary are scanned as text (a captured reply often ends in a NUL byte), except common binary formats by extension. Installed, chained to an existing hook, checked by `doctor.sh` and removed by `uninstall.sh` like `commit-msg`. Run over 13 real repos (about 390k lines staged as new): the only remaining hits were real addresses (#15).
+- **Upgrading an existing workspace:** `install.sh --apply` writes `agent-docs/hooks/install-hooks.sh.new` next to your copy. Merge it (or delete the old file and rerun `install.sh --apply`), then run `agent-docs/hooks/install-hooks.sh` to link `pre-commit`. `doctor.sh` says so until it is linked.
+- Memory seed `feedback_scrub_captured_fixtures.md`, an `AGENTS.md` rule and a line in the `ticket` skill's bug-fix variant: scrub captured data before it becomes a fixture (#15).
+
+### Changed
+- `doctor.sh` and `uninstall.sh` name the hook in their messages (`backend commit-msg hook is a dangling link`, `relinked stale workspace commit-msg hook in backend`).
+
 ## [0.4.0] - 2026-12-10
 
 ### Added

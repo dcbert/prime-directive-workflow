@@ -36,9 +36,9 @@ CLAUDE.md (@AGENTS.md)  .claude/agents/  .claude/skills/       claude
 .hermes/skills/  (skills and the three roles as skills)       hermes
 ```
 
-In each repo listed in `REPOS`: a symlink `commit-msg` in the hooks directory git uses (`core.hooksPath` is respected) and `branch.autoSetupMerge=false`.
+In each repo listed in `REPOS`: symlinks `commit-msg` and `pre-commit` in the hooks directory git uses (`core.hooksPath` is respected) and `branch.autoSetupMerge=false`.
 
-If `core.hooksPath` points into the working tree (`.githooks`, `.husky/_`), nothing is linked there: a symlink with an absolute path inside the checkout would show up as an untracked file and `git add -A` would commit it. The installer prints a warning and you call `agent-docs/hooks/commit-msg` from your own hook; `doctor.sh` shows the case as a warning, not a failure. A hooks folder inside `.git`, or a repo-local `core.hooksPath` outside the working tree, is linked as before.
+If `core.hooksPath` points into the working tree (`.githooks`, `.husky/_`), nothing is linked there: a symlink with an absolute path inside the checkout would show up as an untracked file and `git add -A` would commit it. The installer prints a warning and you call `agent-docs/hooks/commit-msg` and `agent-docs/hooks/pre-commit` from your own hooks; `doctor.sh` shows the case as a warning, not a failure. A hooks folder inside `.git`, or a repo-local `core.hooksPath` outside the working tree, is linked as before.
 
 In `~/.claude/projects/<workspace-slug>/memory/`: the memory seeds. The slug is the workspace path with every non-alphanumeric character turned into `-`. That is how Claude Code names the folder today; it is observed behaviour, not a documented interface, so it may change. `doctor.sh` warns when the folder is missing.
 
@@ -56,9 +56,22 @@ The hooks are symlinks to `agent-docs/hooks/commit-msg`. After you move or re-cr
 
 Only subjects that git or a rebase generates: `Merge branch|pull request|remote-tracking branch|tag|commit|changes ...`, `Revert "..."`, `fixup! ...`, `squash! ...`, `amend! ...`, and `wip: ...` as a deliberate escape hatch. The Co-Authored-By rule and a chained previous hook still apply. Trailing whitespace and CRLF line endings are ignored before the checks run. The subject text must start with a lowercase letter or a digit; unicode letters count (case needs a UTF-8 locale on the machine, otherwise any non-ASCII first letter is accepted).
 
+## What the pre-commit hook blocks
+
+Only the lines this commit adds, read as text (a file git calls binary is read too, since a captured reply often ends in a NUL byte; common binary formats are skipped by extension). It blocks on:
+
+- Bitcoin addresses: bech32 (`bc1...`) and legacy (`1...`, `3...`, mixed letters and digits);
+- MAC addresses with separators (`aa:bb:cc:dd:ee:ff`, `aa-bb-...`).
+
+These leak in when replies captured from real devices, pools or logs become test fixtures. The hook prints `file:line: kind: value` for each match.
+
+Always allowed: a value containing `example`, a MAC whose every octet repeats one digit (`00:11:22:33:44:55`, `AA:BB:CC:DD:EE:FF`). Legacy addresses are not checked in lock files (`package-lock.json`, `yarn.lock`, `Cargo.lock`, `go.sum`, ...) or inside a run of 120+ base64 characters (inline images): hashes there look like one. A MAC stored as 6 raw bytes is not text and is not found.
+
+Known sample values (a donation address, a public test vector) go in `.scrub-allow` at the repo root: one extended regex per line that must match the whole value; a line starting with `#` is a comment. `git commit --no-verify` skips it once, together with `commit-msg`.
+
 ## Existing hooks
 
-If a repo already has a `commit-msg` hook, `install-hooks.sh` renames it to `commit-msg.before-workflow` and installs ours. Ours runs first; when it passes, the old one runs with the same arguments and decides the exit code. A `core.hooksPath` that points into the working tree (`.githooks`, `.husky/_`) is not touched either, tracked hook or not: the installer warns and you call `agent-docs/hooks/commit-msg` from your own hook. A symlink with an absolute path inside the checkout would show up as an untracked file and `git add -A` would commit it. `doctor.sh` shows this case as a warning.
+If a repo already has a `commit-msg` or `pre-commit` hook, `install-hooks.sh` renames it to `<name>.before-workflow` and installs ours. Ours runs first; when it passes, the old one runs with the same arguments and decides the exit code. A `core.hooksPath` that points into the working tree (`.githooks`, `.husky/_`) is not touched either, tracked hook or not: the installer warns and you call `agent-docs/hooks/commit-msg` and `agent-docs/hooks/pre-commit` from your own hooks. A symlink with an absolute path inside the checkout would show up as an untracked file and `git add -A` would commit it. `doctor.sh` shows this case as a warning.
 
 ## Requirements
 

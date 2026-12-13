@@ -29,7 +29,7 @@ Before any other todo, copy the steps below into the todo list word for word. A 
 
 **Feature.** Name the data shape first and pick its structure (table, typed model, state machine) before writing logic. List what must happen first, what can run in parallel across repos, and which files are shared. Delegate a single-repo change to `implementer` with files, data shape, behaviour and test command.
 
-**Bug fix.** Reproduce it yourself on the same surface first. Write down the candidate causes and rule them out with runtime evidence (logs, DB queries, traces), not by reading code. Fix at the first place the system goes wrong. A guard is a fix only when the state it handles is legitimate. When a cheap test exists, write the failing test before the fix. Verify that the original repro now passes and paste before/after output.
+**Bug fix.** Reproduce it yourself on the same surface first. Write down the candidate causes and rule them out with runtime evidence (logs, DB queries, traces), not by reading code. Fix at the first place the system goes wrong. A guard is a fix only when the state it handles is legitimate. When a cheap test exists, write the failing test before the fix. Data captured from the real system for a test is scrubbed of private identifiers before it is staged. Verify that the original repro now passes and paste before/after output.
 
 **Investigation.** Read-only. The output is a cited answer (file:line, query results) or a recommendation with a tradeoffs table. No branch, no {{CHANGE_REQUEST}}. Push back if the premise is wrong.
 
